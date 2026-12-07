@@ -1,11 +1,12 @@
 services:
   - type: web
     name: cjfs-freefire-topup
-    env: node
+    runtime: node
     region: singapore
     plan: free
     buildCommand: npm install
     startCommand: npm start
+    healthCheckPath: /health
     envVars:
       - key: ADMIN_PASSWORD
-        value: cjfs2026
+        sync: false
