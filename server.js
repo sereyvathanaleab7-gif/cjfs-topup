@@ -112,7 +112,6 @@ function parseEmvTlvs(emvString) {
 
 function buildDynamicKhqr(baseKhqr, amount) {
   const tlvs = parseEmvTlvs(baseKhqr);
-  // ប្រសិនបើមិនអាចបំបែក TLV បាន ឬគ្មាន amount ទេ ប្រើ baseKhqr ដើមទាំងស្រុង (Static KHQR)
   if (!tlvs || !amount || Number(amount) <= 0) {
     return baseKhqr;
   }
@@ -162,25 +161,25 @@ const ALLOWED_PAYMENTS = ['KHQR', 'ABA', 'WING', 'ACLEDA', 'CARD'];
 
 // កញ្ចប់ Diamonds & Membership តាមតម្លៃទីផ្សារស្តង់ដារ (SG Region / Cambodia Retail)
 const PACKAGES = [
-  { id: 'pkg_25', name: '25 Diamonds', diamonds: 25, price: 0.25 },
-  { id: 'pkg_50', name: '50 Diamonds', diamonds: 50, price: 0.49 },
-  { id: 'pkg_100', name: '100 Diamonds', diamonds: 100, price: 0.89 },
-  { id: 'pkg_210', name: '210 Diamonds', diamonds: 210, price: 1.85 },
-  { id: 'pkg_310', name: '310 Diamonds', diamonds: 310, price: 2.65 },
-  { id: 'pkg_520', name: '520 Diamonds', diamonds: 520, price: 4.45 },
-  { id: 'pkg_1060', name: '1060 Diamonds', diamonds: 1060, price: 8.85 },
-  { id: 'pkg_2180', name: '2180 Diamonds', diamonds: 2180, price: 17.90 },
-  { id: 'pkg_5600', name: '5600 Diamonds', diamonds: 5600, price: 44.50 },
-  { id: 'pkg_weekly', name: 'Weekly Membership (450 💎)', diamonds: 450, price: 1.55 },
-  { id: 'pkg_weekly_lite', name: 'Weekly Lite Membership (100 💎)', diamonds: 100, price: 0.45 },
-  { id: 'pkg_monthly', name: 'Monthly Membership (2600 💎)', diamonds: 2600, price: 7.69 },
-  { id: 'pkg_levelup', name: 'Level Up Pass (800 💎)', diamonds: 800, price: 1.65 },
-  { id: 'pkg_booyah_pass', name: 'Booyah Pass Card', diamonds: 600, price: 2.95 }
+  { id: 'pkg_25', name: '25 Diamonds', diamonds: 25, price: 0.25, category: 'diamonds' },
+  { id: 'pkg_50', name: '50 Diamonds', diamonds: 50, price: 0.49, category: 'diamonds' },
+  { id: 'pkg_100', name: '100 Diamonds', diamonds: 100, price: 0.89, category: 'diamonds' },
+  { id: 'pkg_210', name: '210 Diamonds', diamonds: 210, price: 1.85, category: 'diamonds' },
+  { id: 'pkg_310', name: '310 Diamonds', diamonds: 310, price: 2.65, category: 'diamonds' },
+  { id: 'pkg_520', name: '520 Diamonds', diamonds: 520, price: 4.45, category: 'diamonds' },
+  { id: 'pkg_1060', name: '1060 Diamonds', diamonds: 1060, price: 8.85, category: 'diamonds' },
+  { id: 'pkg_2180', name: '2180 Diamonds', diamonds: 2180, price: 17.90, category: 'diamonds' },
+  { id: 'pkg_5600', name: '5600 Diamonds', diamonds: 5600, price: 44.50, category: 'diamonds' },
+  { id: 'pkg_weekly_lite', name: 'Weekly Lite Membership (100 💎)', diamonds: 100, price: 0.45, category: 'membership' },
+  { id: 'pkg_weekly', name: 'Weekly Membership (450 💎)', diamonds: 450, price: 1.55, category: 'membership' },
+  { id: 'pkg_monthly', name: 'Monthly Membership (2600 💎)', diamonds: 2600, price: 7.69, category: 'membership' },
+  { id: 'pkg_levelup', name: 'Level Up Pass (800 💎)', diamonds: 800, price: 1.65, category: 'pass' },
+  { id: 'pkg_booyah_pass', name: 'Booyah Pass Card', diamonds: 600, price: 2.95, category: 'pass' }
 ];
 
 const PACKAGE_MAP = Object.fromEntries(PACKAGES.map((p) => [p.id, p]));
 
-// កំណត់ព័ត៌មានគណនីទទួលប្រាក់សម្រាប់បង្ហាញលើ Receipt
+// កំណត់ព័ត៌មានគណនីទទួលប្រាក់សម្រាប់បង្ហាញលើ QR & Receipt
 const MERCHANT_INFO = {
   storeName: 'CJFS FREE FIRE TOP-UP (SG)',
   accountName: 'CJFS TOPUP SERVICE',
@@ -196,18 +195,24 @@ app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'ok',
     hasKhqr: Boolean(getActiveKhqrString()),
+    accountId: MERCHANT_INFO.accountId,
     totalOrders: readOrders().length
   });
 });
 
 app.get('/api/packages', (req, res) => {
-  res.json({ success: true, packages: PACKAGES });
+  res.json({
+    success: true,
+    merchant: MERCHANT_INFO,
+    hasRealKhqr: Boolean(getActiveKhqrString()),
+    packages: PACKAGES
+  });
 });
 
 app.post('/api/admin/login', (req, res) => {
   const { password } = req.body || {};
   if (!password || password !== ADMIN_PASSWORD) {
-    return res.status(401).json({ success: false, message: 'Invalid admin password' });
+    return res.status(401).json({ success: false, message: 'លេខសម្ងាត់ Admin មិនត្រឹមត្រូវ' });
   }
   return res.json({ success: true, message: 'Authenticated' });
 });
@@ -219,10 +224,15 @@ app.get('/api/admin/khqr', (req, res) => {
     return res.status(401).json({ success: false, message: 'Unauthorized' });
   }
   const active = getActiveKhqrString();
+  const samplePreviewUrl = active
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=220x220&ecc=M&data=${encodeURIComponent(active)}`
+    : '';
   return res.json({
     success: true,
     configured: Boolean(active),
-    khqrString: active
+    accountId: MERCHANT_INFO.accountId,
+    khqrString: active,
+    samplePreviewUrl
   });
 });
 
@@ -257,10 +267,10 @@ function validateTopUpPayload(body) {
   const paymentMethod = String(body.paymentMethod || '').trim().toUpperCase();
 
   if (!/^\d{5,20}$/.test(playerId)) {
-    errors.push('playerId ត្រូវតែជាលេខ ពី 5 ទៅ 20 ខ្ទង់');
+    errors.push('Player UID ត្រូវតែជាលេខ ពី 5 ទៅ 20 ខ្ទង់');
   }
   if (!ALLOWED_REGIONS.includes(region)) {
-    errors.push(`region មិនត្រឹមត្រូវ (អនុញ្ញាតតែ: ${ALLOWED_REGIONS.join(', ')})`);
+    errors.push(`Region មិនត្រឹមត្រូវ (អនុញ្ញាតតែ: ${ALLOWED_REGIONS.join(', ')})`);
   }
 
   const selectedPkg = PACKAGE_MAP[packageId];
@@ -273,7 +283,7 @@ function validateTopUpPayload(body) {
     price = selectedPkg.price;
     packageName = selectedPkg.name;
   } else {
-    if (!packageId) errors.push('ត្រូវការ packageId');
+    if (!packageId) errors.push('សូមជ្រើសរើសកញ្ចប់');
     if (!Number.isInteger(diamonds) || diamonds <= 0) {
       errors.push('diamonds ត្រូវតែជាចំនួនគត់ធំជាង 0');
     }
@@ -283,7 +293,7 @@ function validateTopUpPayload(body) {
   }
 
   if (!ALLOWED_PAYMENTS.includes(paymentMethod)) {
-    errors.push(`paymentMethod មិនត្រឹមត្រូវ (អនុញ្ញាតតែ: ${ALLOWED_PAYMENTS.join(', ')})`);
+    errors.push(`វិធីបង់ប្រាក់មិនត្រឹមត្រូវ (អនុញ្ញាតតែ: ${ALLOWED_PAYMENTS.join(', ')})`);
   }
 
   return {
@@ -317,7 +327,7 @@ function buildPaymentAndReceipt(order) {
     });
   }
 
-  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=260x260&ecc=M&data=${encodeURIComponent(qrPayload)}`;
+  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=280x280&ecc=M&margin=8&data=${encodeURIComponent(qrPayload)}`;
 
   const receipt = {
     receiptNo: `RCP-${order.orderId.replace('ORD-', '')}`,
@@ -375,6 +385,7 @@ app.post('/api/topup', (req, res) => {
     message: 'បានបង្កើតការបញ្ជាទិញ Top-Up ដោយជោគជ័យ',
     order: newOrder,
     isRealKhqr: payment.isRealKhqr,
+    bankAccount: payment.bankAccount,
     qrImageUrl: payment.qrImageUrl,
     qrPayload: payment.qrPayload,
     receipt: payment.receipt,
@@ -410,6 +421,7 @@ app.get('/api/orders/track/:orderId', (req, res) => {
       updatedAt: order.updatedAt || null,
     },
     isRealKhqr: payment.isRealKhqr,
+    bankAccount: payment.bankAccount,
     qrImageUrl: payment.qrImageUrl,
     qrPayload: payment.qrPayload,
     receipt: payment.receipt,
@@ -483,329 +495,6 @@ app.patch('/api/orders/:orderId/status', (req, res) => {
   });
 });
 
-const packageOptionsHtml = PACKAGES.map(
-  (p) => `<option value="${p.id}|${p.diamonds}|${p.price}">${p.name} - $${p.price.toFixed(2)}</option>`
-).join('\n        ');
-
-const fallbackIndexHtml = `<!DOCTYPE html>
-<html lang="km">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CJFS Free Fire Top-Up (SG)</title>
-  <style>
-    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 24px; }
-    .card { max-width: 500px; margin: 0 auto 20px auto; background: #1e293b; padding: 24px; border-radius: 12px; }
-    h1, h2 { font-size: 1.3rem; margin-top: 0; color: #38bdf8; }
-    label { display: block; margin-top: 12px; font-size: 0.9rem; }
-    input, select, button { width: 100%; padding: 10px; margin-top: 6px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; box-sizing: border-box; }
-    button { background: #0284c7; border: none; font-weight: bold; cursor: pointer; margin-top: 16px; }
-    button:hover { background: #0369a1; }
-    button.sec { background: #334155; }
-    .msg { margin-top: 14px; padding: 12px; border-radius: 8px; display: none; font-size: 0.92rem; line-height: 1.5; }
-    .ok { background: #065f46; display: block; }
-    .err { background: #7f1d1d; display: block; }
-    .info { background: #1e3a8a; display: block; }
-    .qr-box { margin-top: 16px; background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 16px; text-align: center; display: none; }
-    .qr-box img { width: 220px; height: 220px; border-radius: 8px; background: #fff; padding: 8px; }
-    .receipt { margin-top: 16px; background: #f8fafc; color: #0f172a; border-radius: 10px; padding: 16px; display: none; font-size: 0.9rem; }
-    .receipt-row { display: flex; justify-content: space-between; margin: 6px 0; border-bottom: 1px dashed #cbd5e1; padding-bottom: 4px; }
-    @media print {
-      body * { visibility: hidden; }
-      #receiptCard, #receiptCard * { visibility: visible; }
-      #receiptCard { position: absolute; left: 0; top: 0; width: 100%; background: #fff; color: #000; }
-    }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <h1>CJFS Free Fire Top-Up (SG Region)</h1>
-    <form id="topupForm">
-      <label>Player UID (5-20 ខ្ទង់)</label>
-      <input type="text" id="playerId" placeholder="ឧ. 1234567890" required />
-      <label>Region</label>
-      <select id="region">
-        <option value="SG">Singapore (SG)</option>
-        <option value="TH">Thailand (TH)</option>
-        <option value="MY">Malaysia (MY)</option>
-      </select>
-      <label>ជ្រើសរើសកញ្ចប់ Diamonds & Membership</label>
-      <select id="packageSelect">
-        ${packageOptionsHtml}
-      </select>
-      <label>វិធីបង់ប្រាក់</label>
-      <select id="paymentMethod">
-        <option value="KHQR">KHQR (ABA / ACLEDA / Wing / ធនាគារទាំងអស់)</option>
-        <option value="ABA">ABA</option>
-        <option value="WING">Wing</option>
-        <option value="ACLEDA">ACLEDA</option>
-      </select>
-      <button type="submit">បញ្ជាទិញ និងបង្កើត QR</button>
-    </form>
-    <div id="result" class="msg"></div>
-
-    <div id="qrBox" class="qr-box">
-      <div style="font-weight:bold; color:#38bdf8; margin-bottom:8px;">ស្កេន KHQR ក្នុង App ធនាគារដើម្បីទូទាត់</div>
-      <img id="qrImg" src="" alt="Payment QR Code" />
-      <div id="qrCaption" style="margin-top:8px; font-size:0.85rem; color:#cbd5e1;"></div>
-      <div style="margin-top:6px; font-size:0.85rem; color:#38bdf8;">លេខគណនីធនាគារ (Account): <strong>020246736</strong></div>
-    </div>
-  </div>
-
-  <div id="receiptCard" class="card" style="display:none;">
-    <h2>វិក្កយបត្រ (Order Receipt)</h2>
-    <div id="receiptBox" class="receipt" style="display:block;"></div>
-    <button type="button" class="sec" onclick="window.print()">បោះពុម្ព / រក្សាទុក PDF Receipt</button>
-  </div>
-
-  <div class="card">
-    <h2>ពិនិត្យស្ថានភាព Order (Track Order)</h2>
-    <input type="text" id="trackOrderId" placeholder="បញ្ចូលលេខ Order ID (ឧ. ORD-A1B2C3)" />
-    <button type="button" onclick="trackOrder()">ស្វែងរក Order</button>
-    <div id="trackResult" class="msg"></div>
-  </div>
-
-  <script>
-    function renderReceipt(r) {
-      const card = document.getElementById('receiptCard');
-      const box = document.getElementById('receiptBox');
-      card.style.display = 'block';
-      box.innerHTML =
-        '<div style="text-align:center;font-weight:bold;font-size:1rem;margin-bottom:10px;">' + r.storeName + '</div>' +
-        '<div class="receipt-row"><span>Receipt No:</span><strong>' + r.receiptNo + '</strong></div>' +
-        '<div class="receipt-row"><span>Order ID:</span><strong>' + r.orderId + '</strong></div>' +
-        '<div class="receipt-row"><span>Player UID:</span><span>' + r.playerId + ' (' + r.region + ')</span></div>' +
-        '<div class="receipt-row"><span>Package:</span><span>' + (r.packageName || r.diamonds + ' Diamonds') + '</span></div>' +
-        '<div class="receipt-row"><span>Payment:</span><span>' + r.paymentMethod + '</span></div>' +
-        '<div class="receipt-row"><span>Total Amount:</span><strong>$' + r.amount + ' ' + r.currency + '</strong></div>' +
-        '<div class="receipt-row"><span>Status:</span><strong>' + String(r.status).toUpperCase() + '</strong></div>' +
-        '<div style="font-size:0.78rem;color:#475569;margin-top:8px;">Date: ' + new Date(r.issuedAt).toLocaleString() + '</div>';
-    }
-
-    document.getElementById('topupForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const resultBox = document.getElementById('result');
-      const qrBox = document.getElementById('qrBox');
-      const [packageId, diamonds, price] = document.getElementById('packageSelect').value.split('|');
-
-      try {
-        const res = await fetch('/api/topup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            playerId: document.getElementById('playerId').value.trim(),
-            region: document.getElementById('region').value,
-            packageId,
-            diamonds: Number(diamonds),
-            price: Number(price),
-            paymentMethod: document.getElementById('paymentMethod').value
-          })
-        });
-        const data = await res.json();
-        if (res.ok && data.success) {
-          resultBox.className = 'msg ok';
-          resultBox.textContent = 'ជោគជ័យ! Order ID: ' + data.order.orderId;
-          document.getElementById('trackOrderId').value = data.order.orderId;
-
-          if (data.qrImageUrl) {
-            document.getElementById('qrImg').src = data.qrImageUrl;
-            document.getElementById('qrCaption').textContent =
-              data.order.paymentMethod + ' • $' + Number(data.order.price).toFixed(2) + ' • ' + data.order.orderId;
-            qrBox.style.display = 'block';
-          }
-          if (data.receipt) {
-            renderReceipt(data.receipt);
-          }
-        } else {
-          resultBox.className = 'msg err';
-          resultBox.textContent = (data.errors && data.errors.join(', ')) || data.message || 'មានបញ្ហា';
-        }
-      } catch (err) {
-        resultBox.className = 'msg err';
-        resultBox.textContent = 'មិនអាចភ្ជាប់ទៅ Server បានទេ';
-      }
-    });
-
-    async function trackOrder() {
-      const orderId = document.getElementById('trackOrderId').value.trim();
-      const box = document.getElementById('trackResult');
-      if (!orderId) {
-        box.className = 'msg err';
-        box.textContent = 'សូមបញ្ចូលលេខ Order ID ជាមុន';
-        return;
-      }
-      try {
-        const res = await fetch('/api/orders/track/' + encodeURIComponent(orderId));
-        const data = await res.json();
-        if (res.ok && data.success) {
-          const o = data.order;
-          box.className = 'msg info';
-          box.innerHTML = '<strong>Order ID:</strong> ' + o.orderId + '<br>' +
-                          '<strong>Player UID:</strong> ' + o.playerId + ' (' + o.region + ')<br>' +
-                          '<strong>កញ្ចប់:</strong> ' + (o.packageName || o.diamonds + ' Diamonds') + ' ($' + Number(o.price).toFixed(2) + ')<br>' +
-                          '<strong>ស្ថានភាព:</strong> ' + o.status.toUpperCase();
-          if (data.receipt) {
-            renderReceipt(data.receipt);
-          }
-        } else {
-          box.className = 'msg err';
-          box.textContent = data.message || 'រកមិនឃើញ Order នេះទេ';
-        }
-      } catch (err) {
-        box.className = 'msg err';
-        box.textContent = 'មិនអាចភ្ជាប់ទៅ Server បានទេ';
-      }
-    }
-  </script>
-</body>
-</html>`;
-
-const fallbackAdminHtml = `<!DOCTYPE html>
-<html lang="km">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CJFS Admin Panel</title>
-  <style>
-    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 24px; }
-    .wrap { max-width: 960px; margin: 0 auto; }
-    .panel { background: #1e293b; padding: 16px; border-radius: 10px; margin-bottom: 16px; border: 1px solid #334155; }
-    .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-    input, button, select { padding: 8px 12px; border-radius: 6px; border: 1px solid #334155; background: #0f172a; color: #fff; }
-    button { background: #0284c7; border: none; cursor: pointer; font-weight: 600; }
-    button.sec { background: #334155; }
-    table { width: 100%; border-collapse: collapse; background: #1e293b; }
-    th, td { padding: 10px; border-bottom: 1px solid #334155; text-align: left; font-size: 0.9rem; }
-  </style>
-</head>
-<body>
-  <div class="wrap">
-    <h2>CJFS Admin Dashboard</h2>
-    <div class="controls">
-      <input type="password" id="adminPass" placeholder="Admin Password" />
-      <input type="text" id="searchQuery" placeholder="ស្វែងរក Order ID ឬ UID..." />
-      <select id="statusFilter">
-        <option value="">ស្ថានភាពទាំងអស់</option>
-        <option value="pending">pending</option>
-        <option value="completed">completed</option>
-        <option value="cancelled">cancelled</option>
-      </select>
-      <button onclick="loadOrders()">ស្វែងរក / មើល Orders</button>
-      <button class="sec" onclick="exportBackup()">ទាញយក Backup (JSON)</button>
-    </div>
-
-    <div class="panel">
-      <div style="font-weight:bold; color:#38bdf8; margin-bottom:8px;">កំណត់ KHQR String ពិតរបស់អ្នក (សម្រាប់ស្កេនក្នុង App ធនាគារ)</div>
-      <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <input type="text" id="khqrInput" style="flex:1; min-width:260px;" placeholder="បិទភ្ជាប់ KHQR string ពិត (ចាប់ផ្តើមដោយ 000201...)" />
-        <button onclick="saveKhqr()">រក្សាទុក KHQR</button>
-      </div>
-      <div id="khqrStatus" style="margin-top:8px; font-size:0.85rem; color:#94a3b8;"></div>
-    </div>
-
-    <table>
-      <thead>
-        <tr>
-          <th>Order ID</th>
-          <th>UID</th>
-          <th>Region</th>
-          <th>Package</th>
-          <th>Price</th>
-          <th>Payment</th>
-          <th>Status</th>
-        </tr>
-      </thead>
-      <tbody id="ordersBody"></tbody>
-    </table>
-  </div>
-  <script>
-    async function loadKhqr(pass) {
-      const res = await fetch('/api/admin/khqr', { headers: { 'x-admin-password': pass } });
-      if (res.ok) {
-        const data = await res.json();
-        document.getElementById('khqrInput').value = data.khqrString || '';
-        document.getElementById('khqrStatus').textContent = data.configured
-          ? 'ស្ថានភាព: បានកំណត់ KHQR String រួចរាល់ (ភ្ជាប់តម្លៃទឹកប្រាក់ស្វ័យប្រវត្តិ)'
-          : 'ស្ថានភាព: មិនទាន់បានកំណត់ KHQR String ពិតទេ';
-      }
-    }
-
-    async function saveKhqr() {
-      const pass = document.getElementById('adminPass').value;
-      const khqrString = document.getElementById('khqrInput').value.trim();
-      const res = await fetch('/api/admin/khqr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-admin-password': pass },
-        body: JSON.stringify({ khqrString })
-      });
-      const data = await res.json();
-      alert(data.message || (res.ok ? 'ជោគជ័យ' : 'បរាជ័យ'));
-      if (res.ok) loadKhqr(pass);
-    }
-
-    async function loadOrders() {
-      const pass = document.getElementById('adminPass').value;
-      const q = document.getElementById('searchQuery').value.trim();
-      const status = document.getElementById('statusFilter').value;
-      const params = new URLSearchParams();
-      if (q) params.append('q', q);
-      if (status) params.append('status', status);
-
-      const res = await fetch('/api/orders?' + params.toString(), { headers: { 'x-admin-password': pass } });
-      const data = await res.json();
-      if (!res.ok) {
-        alert(data.message || 'ពាក្យសម្ងាត់មិនត្រឹមត្រូវ');
-        return;
-      }
-      loadKhqr(pass);
-      const tbody = document.getElementById('ordersBody');
-      tbody.innerHTML = data.orders.map(o => \`
-        <tr>
-          <td>\${o.orderId}</td>
-          <td>\${o.playerId}</td>
-          <td>\${o.region}</td>
-          <td>\${o.packageName || o.diamonds + ' 💎'}</td>
-          <td>$\${Number(o.price).toFixed(2)}</td>
-          <td>\${o.paymentMethod}</td>
-          <td>
-            <select onchange="updateStatus('\${o.orderId}', this.value)">
-              <option value="pending" \${o.status === 'pending' ? 'selected' : ''}>pending</option>
-              <option value="completed" \${o.status === 'completed' ? 'selected' : ''}>completed</option>
-              <option value="cancelled" \${o.status === 'cancelled' ? 'selected' : ''}>cancelled</option>
-            </select>
-          </td>
-        </tr>
-      \`).join('');
-    }
-
-    async function updateStatus(orderId, status) {
-      const pass = document.getElementById('adminPass').value;
-      await fetch(\`/api/orders/\${orderId}/status\`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', 'x-admin-password': pass },
-        body: JSON.stringify({ status })
-      });
-    }
-
-    async function exportBackup() {
-      const pass = document.getElementById('adminPass').value;
-      const res = await fetch('/api/orders/export', { headers: { 'x-admin-password': pass } });
-      if (!res.ok) {
-        alert('សូមបញ្ចូល Admin Password ត្រឹមត្រូវជាមុន');
-        return;
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'cjfs-orders-backup.json';
-      a.click();
-      URL.revokeObjectURL(url);
-    }
-  </script>
-</body>
-</html>`;
-
 app.get('/admin', (req, res, next) => {
   const adminPath = path.join(__dirname, 'public', 'admin.html');
   if (fs.existsSync(adminPath)) {
@@ -813,7 +502,7 @@ app.get('/admin', (req, res, next) => {
       if (err) next(err);
     });
   }
-  return res.status(200).send(fallbackAdminHtml);
+  return res.status(404).send('admin.html not found');
 });
 
 app.get('/', (req, res, next) => {
@@ -823,7 +512,7 @@ app.get('/', (req, res, next) => {
       if (err) next(err);
     });
   }
-  return res.status(200).send(fallbackIndexHtml);
+  return res.status(404).send('index.html not found');
 });
 
 app.use((req, res) => {
@@ -836,5 +525,5 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`CJFS Top-Up server running on port ${PORT}`);
+  console.log(`CJFS Top-Up server running on port ${PORT} | Account: ${MERCHANT_INFO.accountId}`);
 });

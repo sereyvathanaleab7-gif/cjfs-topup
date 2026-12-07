@@ -1,18 +1,18 @@
-# CJFS Free Fire Top-Up (SG Region) — Real KHQR Edition
+# CJFS Free Fire Top-Up (SG Region) — Complete Edition
 
 - **លេខគណនីធនាគារ (Bank Account):** `020246736`
 
-## របៀបដាក់ KHQR String ពិតរបស់អ្នក (មាន 2 ជម្រើស)
+## រចនាសម្ព័ន្ធឯកសារ (Project Structure)
+- `server.js` — Backend Express (Real Dynamic KHQR + CRC16, Account `020246736`, Orders API, Receipt & Admin API)
+- `public/index.html` — ទំព័រទិញ Top-Up (ជ្រើសរើសកញ្ចប់ជា Card, បង្ហាញ KHQR & លេខកុង `020246736`, វិក្កយបត្រ PDF និង Track Order)
+- `public/admin.html` — ផ្ទាំង Admin Dashboard (ស្ថិតិចំណូល, គ្រប់គ្រង Orders, កំណត់ KHQR String ពិត + មើលគំរូ QR និង Export JSON)
+- `.env.example`, `package.json`, `Dockerfile`, `render.yaml` — ឯកសារកំណត់រចនាសម្ព័ន្ធសម្រាប់ Node 20, Docker និង Render
 
-### វិធីទី 1៖ ដាក់តាម Admin Dashboard (ងាយស្រួលបំផុត)
-1. ចូលទៅកាន់ `/admin` ហើយវាយបញ្ចូល `ADMIN_PASSWORD`។
-2. នៅក្នុងប្រអប់ **«កំណត់ KHQR String ពិតរបស់អ្នក»** សូមបិទភ្ជាប់ KHQR String ពិត (ដែលចាប់ផ្តើមដោយ `000201...`) រួចចុច **រក្សាទុក KHQR**។
+## របៀបដាក់ KHQR String ពិតរបស់អ្នក
+1. បើកទំព័រ `/admin` ហើយវាយបញ្ចូល `ADMIN_PASSWORD` (លំនាំដើម: `cjfs2026`)។
+2. បិទភ្ជាប់ **KHQR String ពិត** របស់គណនី `020246736` (ចាប់ផ្តើមដោយ `000201...`) រួចចុច **រក្សាទុក KHQR**។
+   - *ឬ* កំណត់តាម Environment Variable `KHQR_STRING` នៅលើ Render Dashboard។
 
-### វិធីទី 2៖ ដាក់តាម Environment Variable (`KHQR_STRING`)
-1. នៅលើ Render Dashboard > **Environment** សូមបន្ថែម៖
-   - `ADMIN_PASSWORD` = ពាក្យសម្ងាត់ Admin របស់អ្នក (លំនាំដើម: `cjfs2026`)
-   - `KHQR_STRING` = KHQR string ពិតរបស់អ្នក (ឧ. `000201010211...`)
-2. ចុច **Manual Deploy > Deploy latest commit**។
-
-## មុខងារ KHQR ស្វ័យប្រវត្តិ
-- ពេលអតិថិជនជ្រើសរើសកញ្ចប់ Diamonds Server នឹងយក KHQR String ពិតរបស់អ្នក មកបញ្ចូលតម្លៃទឹកប្រាក់ (Tag `54`) និងគណនា CRC16 Checksum (Tag `63`) ឡើងវិញដោយស្វ័យប្រវត្តិ ដើម្បីឲ្យស្កេនចេញចំនួនលុយត្រូវតាមកញ្ចប់ក្នុង App ធនាគារ (ABA, ACLEDA, Wing, Bakong...)។
+## របៀបដំណើរការលើ Localhost ឬ Render
+- **Localhost:** `npm install` រួច `npm start` ហើយបើក `http://localhost:3000`
+- **Render:** Upload ឯកសារទាំងអស់ទៅ GitHub ហើយភ្ជាប់ជាមួយ Render Web Service។

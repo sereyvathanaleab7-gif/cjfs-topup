@@ -1,7 +1,7 @@
 {
   "name": "cjfs-freefire-topup",
-  "version": "2.1.0",
-  "description": "CJFS Free Fire Top-Up Full-Stack Web App (SG Region)",
+  "version": "2.2.0",
+  "description": "CJFS Free Fire Top-Up Full-Stack Web App (SG Region & Real KHQR)",
   "main": "server.js",
   "engines": {
     "node": ">=20.0.0"
