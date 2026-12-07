@@ -10,12 +10,16 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'cjfs2026';
 // កំណត់ទីតាំងរក្សាទុកទិន្នន័យ (គាំទ្រ DATA_DIR env សម្រាប់ Render Persistent Disk ឬប្រើ ./data ជាលំនាំដើម)
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
+const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
 }
 if (!fs.existsSync(ORDERS_FILE)) {
   fs.writeFileSync(ORDERS_FILE, '[]', 'utf8');
+}
+if (!fs.existsSync(SETTINGS_FILE)) {
+  fs.writeFileSync(SETTINGS_FILE, JSON.stringify({ khqrString: '' }, null, 2), 'utf8');
 }
 
 function readOrders() {
@@ -33,6 +37,124 @@ function writeOrders(orders) {
   const tempFile = `${ORDERS_FILE}.tmp`;
   fs.writeFileSync(tempFile, JSON.stringify(orders, null, 2), 'utf8');
   fs.renameSync(tempFile, ORDERS_FILE);
+}
+
+function readSettings() {
+  try {
+    const raw = fs.readFileSync(SETTINGS_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : { khqrString: '' };
+  } catch (err) {
+    console.error('Error reading settings.json:', err);
+    return { khqrString: '' };
+  }
+}
+
+function writeSettings(settings) {
+  const tempFile = `${SETTINGS_FILE}.tmp`;
+  fs.writeFileSync(tempFile, JSON.stringify(settings, null, 2), 'utf8');
+  fs.renameSync(tempFile, SETTINGS_FILE);
+}
+
+// ទាញយក KHQR String ពិតរបស់អ្នក (អាទិភាព: settings.json ដែលកំណត់ក្នុង Admin > env KHQR_STRING)
+function getActiveKhqrString() {
+  const saved = String(readSettings().khqrString || '').trim();
+  if (saved) return saved;
+  return String(process.env.KHQR_STRING || '').trim();
+}
+
+function validateKhqrString(str) {
+  const clean = String(str || '').trim();
+  if (!clean) {
+    return { valid: false, message: 'សូមបញ្ចូល KHQR string របស់អ្នក' };
+  }
+  if (!clean.startsWith('000201')) {
+    return { valid: false, message: 'ទម្រង់ KHQR string មិនត្រឹមត្រូវ (ត្រូវចាប់ផ្តើមដោយ 000201)' };
+  }
+  if (clean.length < 30) {
+    return { valid: false, message: 'KHQR string ខ្លីពេក មិនគ្រប់ទម្រង់ EMVCo/Bakong' };
+  }
+  return { valid: true, value: clean };
+}
+
+// មុខងារបង្កើត Dynamic KHQR ដោយបញ្ចូលតម្លៃទឹកប្រាក់ (Tag 54) និងគណនា CRC16 (Tag 63) ឡើងវិញដោយស្វ័យប្រវត្តិ
+// ដើម្បីឲ្យ App ធនាគារ (ABA, ACLEDA, Wing, Bakong...) ស្កេនចេញចំនួនលុយត្រូវតាមកញ្ចប់ភ្លាមៗ
+function crc16ccitt(str) {
+  let crc = 0xFFFF;
+  for (let i = 0; i < str.length; i++) {
+    crc ^= str.charCodeAt(i) << 8;
+    for (let j = 0; j < 8; j++) {
+      if ((crc & 0x8000) !== 0) {
+        crc = ((crc << 1) ^ 0x1021) & 0xFFFF;
+      } else {
+        crc = (crc << 1) & 0xFFFF;
+      }
+    }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+
+function parseEmvTlvs(emvString) {
+  const items = [];
+  let idx = 0;
+  while (idx + 4 <= emvString.length) {
+    const tag = emvString.slice(idx, idx + 2);
+    const len = parseInt(emvString.slice(idx + 2, idx + 4), 10);
+    if (Number.isNaN(len) || idx + 4 + len > emvString.length) {
+      return null;
+    }
+    const val = emvString.slice(idx + 4, idx + 4 + len);
+    items.push({ tag, val });
+    idx += 4 + len;
+  }
+  return idx === emvString.length ? items : null;
+}
+
+function buildDynamicKhqr(baseKhqr, amount) {
+  const tlvs = parseEmvTlvs(baseKhqr);
+  // ប្រសិនបើមិនអាចបំបែក TLV បាន ឬគ្មាន amount ទេ ប្រើ baseKhqr ដើមទាំងស្រុង (Static KHQR)
+  if (!tlvs || !amount || Number(amount) <= 0) {
+    return baseKhqr;
+  }
+
+  const formattedAmount = Number(amount).toFixed(2);
+  const amountTag = {
+    tag: '54',
+    val: formattedAmount
+  };
+
+  const filtered = [];
+  let insertedAmount = false;
+
+  for (const item of tlvs) {
+    if (item.tag === '63') continue; // ដក CRC ចាស់ចេញដើម្បីគណនាថ្មី
+    if (item.tag === '01') {
+      // 11 = Static, 12 = Dynamic (មានភ្ជាប់ចំនួនទឹកប្រាក់)
+      filtered.push({ tag: '01', val: '12' });
+      continue;
+    }
+    if (item.tag === '54') {
+      filtered.push(amountTag);
+      insertedAmount = true;
+      continue;
+    }
+    if (!insertedAmount && parseInt(item.tag, 10) > 54) {
+      filtered.push(amountTag);
+      insertedAmount = true;
+    }
+    filtered.push(item);
+  }
+
+  if (!insertedAmount) {
+    filtered.push(amountTag);
+  }
+
+  const bodyWithoutCrc = filtered
+    .map((item) => `${item.tag}${String(item.val.length).padStart(2, '0')}${item.val}`)
+    .join('') + '6304';
+
+  const crc = crc16ccitt(bodyWithoutCrc);
+  return `${bodyWithoutCrc}${crc}`;
 }
 
 const ALLOWED_REGIONS = ['SG', 'TH', 'VN', 'MY', 'ID', 'PH'];
@@ -58,11 +180,11 @@ const PACKAGES = [
 
 const PACKAGE_MAP = Object.fromEntries(PACKAGES.map((p) => [p.id, p]));
 
-// កំណត់ព័ត៌មានគណនីទទួលប្រាក់សម្រាប់បង្ហាញលើ QR & Receipt
+// កំណត់ព័ត៌មានគណនីទទួលប្រាក់សម្រាប់បង្ហាញលើ Receipt
 const MERCHANT_INFO = {
   storeName: 'CJFS FREE FIRE TOP-UP (SG)',
   accountName: 'CJFS TOPUP SERVICE',
-  accountId: '000000000',
+  accountId: '020246736',
   currency: 'USD'
 };
 
@@ -71,7 +193,11 @@ app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/health', (req, res) => {
-  res.status(200).json({ status: 'ok', totalOrders: readOrders().length });
+  res.status(200).json({
+    status: 'ok',
+    hasKhqr: Boolean(getActiveKhqrString()),
+    totalOrders: readOrders().length
+  });
 });
 
 app.get('/api/packages', (req, res) => {
@@ -84,6 +210,43 @@ app.post('/api/admin/login', (req, res) => {
     return res.status(401).json({ success: false, message: 'Invalid admin password' });
   }
   return res.json({ success: true, message: 'Authenticated' });
+});
+
+// Admin API សម្រាប់មើល និងកំណត់ KHQR String ពិតរបស់អ្នក
+app.get('/api/admin/khqr', (req, res) => {
+  const adminKey = req.headers['x-admin-password'];
+  if (!adminKey || adminKey !== ADMIN_PASSWORD) {
+    return res.status(401).json({ success: false, message: 'Unauthorized' });
+  }
+  const active = getActiveKhqrString();
+  return res.json({
+    success: true,
+    configured: Boolean(active),
+    khqrString: active
+  });
+});
+
+app.post('/api/admin/khqr', (req, res) => {
+  const adminKey = req.headers['x-admin-password'];
+  if (!adminKey || adminKey !== ADMIN_PASSWORD) {
+    return res.status(401).json({ success: false, message: 'Unauthorized' });
+  }
+
+  const check = validateKhqrString(req.body?.khqrString);
+  if (!check.valid) {
+    return res.status(400).json({ success: false, message: check.message });
+  }
+
+  const settings = readSettings();
+  settings.khqrString = check.value;
+  settings.updatedAt = new Date().toISOString();
+  writeSettings(settings);
+
+  return res.json({
+    success: true,
+    message: 'បានរក្សាទុក KHQR String ពិតរបស់អ្នកដោយជោគជ័យ!',
+    khqrString: check.value
+  });
 });
 
 function validateTopUpPayload(body) {
@@ -131,18 +294,30 @@ function validateTopUpPayload(body) {
 }
 
 function buildPaymentAndReceipt(order) {
-  const qrPayload = JSON.stringify({
-    provider: order.paymentMethod,
-    merchant: MERCHANT_INFO.storeName,
-    accountName: MERCHANT_INFO.accountName,
-    orderId: order.orderId,
-    playerId: order.playerId,
-    region: order.region,
-    amount: order.price,
-    currency: MERCHANT_INFO.currency
-  });
+  const baseKhqr = getActiveKhqrString();
+  let qrPayload = '';
+  let isRealKhqr = false;
 
-  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(qrPayload)}`;
+  if (baseKhqr) {
+    // បង្កើត KHQR ពិតដែលភ្ជាប់តម្លៃទឹកប្រាក់ order.price ដោយស្វ័យប្រវត្តិ (ស្កេនបានក្នុង ABA, ACLEDA, Wing, Bakong...)
+    qrPayload = buildDynamicKhqr(baseKhqr, order.price);
+    isRealKhqr = true;
+  } else {
+    // Fallback ករណីមិនទាន់បានកំណត់ KHQR_STRING
+    qrPayload = JSON.stringify({
+      provider: order.paymentMethod,
+      merchant: MERCHANT_INFO.storeName,
+      accountName: MERCHANT_INFO.accountName,
+      accountId: MERCHANT_INFO.accountId,
+      orderId: order.orderId,
+      playerId: order.playerId,
+      region: order.region,
+      amount: order.price,
+      currency: MERCHANT_INFO.currency
+    });
+  }
+
+  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=260x260&ecc=M&data=${encodeURIComponent(qrPayload)}`;
 
   const receipt = {
     receiptNo: `RCP-${order.orderId.replace('ORD-', '')}`,
@@ -150,6 +325,7 @@ function buildPaymentAndReceipt(order) {
     issuedAt: order.createdAt,
     storeName: MERCHANT_INFO.storeName,
     accountName: MERCHANT_INFO.accountName,
+    accountId: MERCHANT_INFO.accountId,
     playerId: order.playerId,
     region: order.region,
     packageId: order.packageId,
@@ -161,7 +337,14 @@ function buildPaymentAndReceipt(order) {
     status: order.status
   };
 
-  return { qrPayload, qrImageUrl, receipt };
+  const bankAccount = {
+    accountId: MERCHANT_INFO.accountId,
+    accountName: MERCHANT_INFO.accountName,
+    storeName: MERCHANT_INFO.storeName,
+    currency: MERCHANT_INFO.currency
+  };
+
+  return { qrPayload, qrImageUrl, isRealKhqr, bankAccount, receipt };
 }
 
 app.post('/api/topup', (req, res) => {
@@ -191,6 +374,7 @@ app.post('/api/topup', (req, res) => {
     success: true,
     message: 'បានបង្កើតការបញ្ជាទិញ Top-Up ដោយជោគជ័យ',
     order: newOrder,
+    isRealKhqr: payment.isRealKhqr,
     qrImageUrl: payment.qrImageUrl,
     qrPayload: payment.qrPayload,
     receipt: payment.receipt,
@@ -225,6 +409,9 @@ app.get('/api/orders/track/:orderId', (req, res) => {
       createdAt: order.createdAt,
       updatedAt: order.updatedAt || null,
     },
+    isRealKhqr: payment.isRealKhqr,
+    qrImageUrl: payment.qrImageUrl,
+    qrPayload: payment.qrPayload,
     receipt: payment.receipt,
   });
 });
@@ -320,7 +507,7 @@ const fallbackIndexHtml = `<!DOCTYPE html>
     .err { background: #7f1d1d; display: block; }
     .info { background: #1e3a8a; display: block; }
     .qr-box { margin-top: 16px; background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 16px; text-align: center; display: none; }
-    .qr-box img { width: 190px; height: 190px; border-radius: 8px; background: #fff; padding: 6px; }
+    .qr-box img { width: 220px; height: 220px; border-radius: 8px; background: #fff; padding: 8px; }
     .receipt { margin-top: 16px; background: #f8fafc; color: #0f172a; border-radius: 10px; padding: 16px; display: none; font-size: 0.9rem; }
     .receipt-row { display: flex; justify-content: space-between; margin: 6px 0; border-bottom: 1px dashed #cbd5e1; padding-bottom: 4px; }
     @media print {
@@ -348,7 +535,7 @@ const fallbackIndexHtml = `<!DOCTYPE html>
       </select>
       <label>វិធីបង់ប្រាក់</label>
       <select id="paymentMethod">
-        <option value="KHQR">KHQR</option>
+        <option value="KHQR">KHQR (ABA / ACLEDA / Wing / ធនាគារទាំងអស់)</option>
         <option value="ABA">ABA</option>
         <option value="WING">Wing</option>
         <option value="ACLEDA">ACLEDA</option>
@@ -358,9 +545,10 @@ const fallbackIndexHtml = `<!DOCTYPE html>
     <div id="result" class="msg"></div>
 
     <div id="qrBox" class="qr-box">
-      <div style="font-weight:bold; color:#38bdf8; margin-bottom:8px;">ស្កេន QR ដើម្បីទូទាត់ប្រាក់</div>
+      <div style="font-weight:bold; color:#38bdf8; margin-bottom:8px;">ស្កេន KHQR ក្នុង App ធនាគារដើម្បីទូទាត់</div>
       <img id="qrImg" src="" alt="Payment QR Code" />
       <div id="qrCaption" style="margin-top:8px; font-size:0.85rem; color:#cbd5e1;"></div>
+      <div style="margin-top:6px; font-size:0.85rem; color:#38bdf8;">លេខគណនីធនាគារ (Account): <strong>020246736</strong></div>
     </div>
   </div>
 
@@ -481,8 +669,9 @@ const fallbackAdminHtml = `<!DOCTYPE html>
   <style>
     body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 24px; }
     .wrap { max-width: 960px; margin: 0 auto; }
+    .panel { background: #1e293b; padding: 16px; border-radius: 10px; margin-bottom: 16px; border: 1px solid #334155; }
     .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-    input, button, select { padding: 8px 12px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #fff; }
+    input, button, select { padding: 8px 12px; border-radius: 6px; border: 1px solid #334155; background: #0f172a; color: #fff; }
     button { background: #0284c7; border: none; cursor: pointer; font-weight: 600; }
     button.sec { background: #334155; }
     table { width: 100%; border-collapse: collapse; background: #1e293b; }
@@ -504,6 +693,16 @@ const fallbackAdminHtml = `<!DOCTYPE html>
       <button onclick="loadOrders()">ស្វែងរក / មើល Orders</button>
       <button class="sec" onclick="exportBackup()">ទាញយក Backup (JSON)</button>
     </div>
+
+    <div class="panel">
+      <div style="font-weight:bold; color:#38bdf8; margin-bottom:8px;">កំណត់ KHQR String ពិតរបស់អ្នក (សម្រាប់ស្កេនក្នុង App ធនាគារ)</div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <input type="text" id="khqrInput" style="flex:1; min-width:260px;" placeholder="បិទភ្ជាប់ KHQR string ពិត (ចាប់ផ្តើមដោយ 000201...)" />
+        <button onclick="saveKhqr()">រក្សាទុក KHQR</button>
+      </div>
+      <div id="khqrStatus" style="margin-top:8px; font-size:0.85rem; color:#94a3b8;"></div>
+    </div>
+
     <table>
       <thead>
         <tr>
@@ -520,6 +719,30 @@ const fallbackAdminHtml = `<!DOCTYPE html>
     </table>
   </div>
   <script>
+    async function loadKhqr(pass) {
+      const res = await fetch('/api/admin/khqr', { headers: { 'x-admin-password': pass } });
+      if (res.ok) {
+        const data = await res.json();
+        document.getElementById('khqrInput').value = data.khqrString || '';
+        document.getElementById('khqrStatus').textContent = data.configured
+          ? 'ស្ថានភាព: បានកំណត់ KHQR String រួចរាល់ (ភ្ជាប់តម្លៃទឹកប្រាក់ស្វ័យប្រវត្តិ)'
+          : 'ស្ថានភាព: មិនទាន់បានកំណត់ KHQR String ពិតទេ';
+      }
+    }
+
+    async function saveKhqr() {
+      const pass = document.getElementById('adminPass').value;
+      const khqrString = document.getElementById('khqrInput').value.trim();
+      const res = await fetch('/api/admin/khqr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-password': pass },
+        body: JSON.stringify({ khqrString })
+      });
+      const data = await res.json();
+      alert(data.message || (res.ok ? 'ជោគជ័យ' : 'បរាជ័យ'));
+      if (res.ok) loadKhqr(pass);
+    }
+
     async function loadOrders() {
       const pass = document.getElementById('adminPass').value;
       const q = document.getElementById('searchQuery').value.trim();
@@ -534,6 +757,7 @@ const fallbackAdminHtml = `<!DOCTYPE html>
         alert(data.message || 'ពាក្យសម្ងាត់មិនត្រឹមត្រូវ');
         return;
       }
+      loadKhqr(pass);
       const tbody = document.getElementById('ordersBody');
       tbody.innerHTML = data.orders.map(o => \`
         <tr>

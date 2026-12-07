@@ -1,12 +1,18 @@
-# CJFS Free Fire Top-Up (SG Region)
+# CJFS Free Fire Top-Up (SG Region) — Real KHQR Edition
 
-## រចនាសម្ព័ន្ធឯកសារ (Project Structure)
-- `server.js` — Backend Express server (API បញ្ជាទិញ, បង្កើត QR, Receipt, ស្វែងរក Order, Admin API & Fallback HTML)
-- `public/index.html` — ទំព័រទិញ Top-Up, បង្ហាញ QR Code, វិក្កយបត្រ និងពិនិត្យស្ថានភាព Order
-- `public/admin.html` — ផ្ទាំងគ្រប់គ្រង Orders, ស្វែងរក, ប្តូរស្ថានភាព និងទាញយក Backup JSON
-- `package.json`, `Dockerfile`, `render.yaml` — ឯកសារកំណត់រចនាសម្ព័ន្ធសម្រាប់ Node 20 និង Render
+- **លេខគណនីធនាគារ (Bank Account):** `020246736`
 
-## របៀប Deploy លើ Render
-1. Upload ឯកសារទាំងអស់ក្នុងកញ្ចប់នេះទៅកាន់ root folder នៃ GitHub Repository របស់អ្នក។
-2. នៅលើ Render Dashboard > **Environment** សូមបន្ថែម `ADMIN_PASSWORD` (លំនាំដើម: `cjfs2026`)។
-3. ចុច **Manual Deploy > Deploy latest commit**។
+## របៀបដាក់ KHQR String ពិតរបស់អ្នក (មាន 2 ជម្រើស)
+
+### វិធីទី 1៖ ដាក់តាម Admin Dashboard (ងាយស្រួលបំផុត)
+1. ចូលទៅកាន់ `/admin` ហើយវាយបញ្ចូល `ADMIN_PASSWORD`។
+2. នៅក្នុងប្រអប់ **«កំណត់ KHQR String ពិតរបស់អ្នក»** សូមបិទភ្ជាប់ KHQR String ពិត (ដែលចាប់ផ្តើមដោយ `000201...`) រួចចុច **រក្សាទុក KHQR**។
+
+### វិធីទី 2៖ ដាក់តាម Environment Variable (`KHQR_STRING`)
+1. នៅលើ Render Dashboard > **Environment** សូមបន្ថែម៖
+   - `ADMIN_PASSWORD` = ពាក្យសម្ងាត់ Admin របស់អ្នក (លំនាំដើម: `cjfs2026`)
+   - `KHQR_STRING` = KHQR string ពិតរបស់អ្នក (ឧ. `000201010211...`)
+2. ចុច **Manual Deploy > Deploy latest commit**។
+
+## មុខងារ KHQR ស្វ័យប្រវត្តិ
+- ពេលអតិថិជនជ្រើសរើសកញ្ចប់ Diamonds Server នឹងយក KHQR String ពិតរបស់អ្នក មកបញ្ចូលតម្លៃទឹកប្រាក់ (Tag `54`) និងគណនា CRC16 Checksum (Tag `63`) ឡើងវិញដោយស្វ័យប្រវត្តិ ដើម្បីឲ្យស្កេនចេញចំនួនលុយត្រូវតាមកញ្ចប់ក្នុង App ធនាគារ (ABA, ACLEDA, Wing, Bakong...)។
