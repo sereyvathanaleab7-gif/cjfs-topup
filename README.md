@@ -16,3 +16,8 @@
 ## របៀបដំណើរការលើ Localhost ឬ Render
 - **Localhost:** `npm install` រួច `npm start` ហើយបើក `http://localhost:3000`
 - **Render:** Upload ឯកសារទាំងអស់ទៅ GitHub ហើយភ្ជាប់ជាមួយ Render Web Service។
+
+## របៀបប្រើប្រាស់ភ្លាមៗលើ https://cjfs-topup-7.onrender.com
+1. Upload ឯកសារទាំងអស់ក្នុង ZIP នេះទៅ GitHub រួច Deploy លើ Render (ឬចុច Manual Deploy)។
+2. ចូលទៅកាន់ `/admin` វាយលេខសម្ងាត់ (លំនាំដើម: `cjfs2026`) រួចបិទភ្ជាប់ **KHQR String ពិត** (ចាប់ផ្តើមដោយ `000201...`) របស់គណនី `020246736` រួចចុច **រក្សាទុក KHQR**។
+3. ពិនិត្យ `/health` — អ្នកនឹងឃើញ `"hasKhqr":true` និង `"accountId":"020246736"`។

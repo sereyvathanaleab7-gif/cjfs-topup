@@ -200,6 +200,17 @@ app.get('/health', (req, res) => {
   });
 });
 
+app.get('/api/khqr-status', (req, res) => {
+  const active = getActiveKhqrString();
+  res.json({
+    success: true,
+    hasKhqr: Boolean(active),
+    accountId: MERCHANT_INFO.accountId,
+    accountName: MERCHANT_INFO.accountName,
+    storeName: MERCHANT_INFO.storeName
+  });
+});
+
 app.get('/api/packages', (req, res) => {
   res.json({
     success: true,
